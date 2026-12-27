@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incident profile of a neighbourhood</title>
+<style>
+  body { font-family: Arial, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  .note { background: #fff6d6; padding: .6rem .8rem; border-radius: 6px; font-size: .9rem; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem 1rem; margin: 1rem 0; }
+  label { display: flex; flex-direction: column; font-size: .9rem; }
+  input { padding: .4rem; font-size: 1rem; }
+  button { padding: .6rem 1.4rem; font-size: 1rem; cursor: pointer; }
+  .ok { background: #e3f6e3; padding: .7rem; border-radius: 6px; font-weight: bold; }
+  .err { background: #fde2e2; padding: .7rem; border-radius: 6px; }
+  .warn { background: #fff0cc; padding: .5rem; border-radius: 6px; margin-top: .4rem; }
+  table { border-collapse: collapse; margin-top: .5rem; }
+  td, th { border: 1px solid #ccc; padding: .25rem .6rem; text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  svg { width: 100%; height: auto; border: 1px solid #ccc; border-radius: 6px; background: #fafafa; }
+</style>
+</head>
+<body>
+<h1>Incident profile of a neighbourhood</h1>
+<p class="note">Correspondence analysis (AFC) on <b>simulated</b> data for 12 neighbourhoods of Yaounde.
+Enter the incidents of a new neighbourhood (counts or percentages) to see where it falls on the map.</p>
+
+<form id="form">
+  <div class="grid" id="fields"></div>
+  <button type="submit">Predict</button>
+</form>
+<div id="out"></div>
+<svg id="map" viewBox="0 0 700 460" hidden></svg>
+
+<script>
+const fieldsDiv = document.getElementById("fields");
+const out = document.getElementById("out");
+const svg = document.getElementById("map");
+let mapData = null, names = [];
+
+function el(tag, attrs, text) {
+  const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text) e.textContent = text;
+  return e;
+}
+
+function drawMap(point) {
+  const pts = mapData.neighbourhoods.concat(mapData.incident_types, point ? [point] : []);
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const [x0, x1, y0, y1] = [Math.min(...xs) - .15, Math.max(...xs) + .25, Math.min(...ys) - .1, Math.max(...ys) + .1];
+  const X = x => 30 + (x - x0) / (x1 - x0) * 640, Y = y => 430 - (y - y0) / (y1 - y0) * 400;
+  svg.replaceChildren();
+  svg.appendChild(el("line", {x1: X(0), y1: 20, x2: X(0), y2: 440, stroke: "#999"}));
+  svg.appendChild(el("line", {x1: 20, y1: Y(0), x2: 680, y2: Y(0), stroke: "#999"}));
+  mapData.neighbourhoods.forEach(p => {
+    svg.appendChild(el("circle", {cx: X(p.x), cy: Y(p.y), r: 5, fill: "#1f77b4"}));
+    svg.appendChild(el("text", {x: X(p.x) + 7, y: Y(p.y) - 6, fill: "#1f77b4", "font-size": 12}, p.name));
+  });
+  mapData.incident_types.forEach(p => {
+    svg.appendChild(el("rect", {x: X(p.x) - 5, y: Y(p.y) - 5, width: 10, height: 10, fill: "#d62728"}));
+    svg.appendChild(el("text", {x: X(p.x) + 8, y: Y(p.y) - 7, fill: "#d62728", "font-size": 13, "font-weight": "bold"}, p.name));
+  });
+  if (point) {
+    svg.appendChild(el("circle", {cx: X(point.x), cy: Y(point.y), r: 10, fill: "gold", stroke: "black", "stroke-width": 2}));
+    svg.appendChild(el("text", {x: X(point.x) + 13, y: Y(point.y) + 5, "font-size": 13, "font-weight": "bold"}, "New neighbourhood"));
+  }
+  svg.appendChild(el("text", {x: 350, y: 455, "text-anchor": "middle", "font-size": 12}, `Axis 1 (${mapData.inertia_percent[0]}%)`));
+  svg.appendChild(el("text", {x: 12, y: 230, "font-size": 12, transform: "rotate(-90 12 230)", "text-anchor": "middle"}, `Axis 2 (${mapData.inertia_percent[1]}%)`));
+  svg.hidden = false;
+}
+
+function show(cls, text) {
+  const d = document.createElement("div");
+  d.className = cls; d.textContent = text;
+  out.appendChild(d);
+}
+
+async function init() {
+  const info = await (await fetch("/api/info/")).json();
+  names = Object.keys(info.expected_fields);
+  names.forEach(n => {
+    const l = document.createElement("label");
+    l.textContent = n;
+    const i = document.createElement("input");
+    i.type = "number"; i.min = "0"; i.step = "any"; i.name = n; i.value = info.example_request[n];
+    l.appendChild(i); fieldsDiv.appendChild(l);
+  });
+  mapData = await (await fetch("/api/map/")).json();
+  drawMap(null);
+}
+
+document.getElementById("form").addEventListener("submit", async ev => {
+  ev.preventDefault();
+  out.replaceChildren();
+  const body = {};
+  names.forEach(n => { const v = fieldsDiv.querySelector(`input[name="${n}"]`).value; body[n] = v === "" ? null : Number(v); });
+  const resp = await fetch("/api/predict/", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await resp.json();
+  if (!resp.ok) {
+    show("err", data.error + (data.details ? " " + JSON.stringify(data.details) : ""));
+    return;
+  }
+  show("ok", "Prediction: " + data.prediction);
+  show("", data.explanation);
+  data.warnings.forEach(w => show("warn", w));
+  const t = document.createElement("table");
+  t.innerHTML = "<tr><th>Incident type</th><th>Standardised residual</th></tr>" +
+    Object.entries(data.std_residuals).map(([k, v]) => `<tr><td>${k}</td><td>${v}</td></tr>`).join("");
+  out.appendChild(t);
+  show("", "Closest neighbourhoods: " + data.nearest_neighbourhoods.map(n => n.neighbourhood).join(", "));
+  drawMap({x: data.coordinates[0], y: data.coordinates[1]});
+});
+
+init();
+</script>
+</body>
+</html>

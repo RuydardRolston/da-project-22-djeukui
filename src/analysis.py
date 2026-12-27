@@ -18,6 +18,10 @@ import numpy as np
 import pandas as pd
 from scipy.stats import chi2_contingency
 
+from preparation import load_and_prepare
+
+plt.rcParams["font.family"] = "DejaVu Sans"  # font shipped with matplotlib
+
 ROOT = Path(__file__).resolve().parents[1]
 DATA_PATH = ROOT / "data" / "incidents.csv"
 MODEL_PATH = ROOT / "models" / "ca_model.joblib"
@@ -27,8 +31,8 @@ TABLE_DIR = ROOT / "reports" / "tables"
 
 # ---------------------------------------------------------------- tables
 def load_table(path=DATA_PATH) -> pd.DataFrame:
-    """Read the contingency table (rows = neighbourhoods, columns = incidents)."""
-    return pd.read_csv(path, index_col=0)
+    """Read, clean and check the contingency table (see preparation.py)."""
+    return load_and_prepare(path)
 
 
 def table_with_margins(N: pd.DataFrame) -> pd.DataFrame:
